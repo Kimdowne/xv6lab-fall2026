@@ -5,6 +5,9 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+// CODEX START
+#include "cachetrace.h"
+// CODEX END
 
 struct cpu cpus[NCPU];
 
@@ -329,6 +332,10 @@ kexit(int status)
 
   if (p == initproc)
     panic("init exiting");
+
+  // CODEX START
+  cachetrace(CACHE_TRACE_ABORT);
+  // CODEX END
 
   // Close all open files.
   for (int fd = 0; fd < NOFILE; fd++) {

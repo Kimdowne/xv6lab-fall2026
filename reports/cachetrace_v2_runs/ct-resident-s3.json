@@ -1,0 +1,306 @@
+{
+  "trace_format": "ct",
+  "trace_versions": [
+    2
+  ],
+  "victim_feature": "resident",
+  "capacity": 30,
+  "history": 128,
+  "state": [
+    "victim_reused",
+    "incoming_seen",
+    "sequential"
+  ],
+  "state_index_weights": [
+    4,
+    2,
+    1
+  ],
+  "actions": [
+    "Admit",
+    "Bypass"
+  ],
+  "epochs": 20,
+  "alpha": 0.1,
+  "gamma": 0.99,
+  "epsilon": 0.2,
+  "seed": 3,
+  "q": [
+    [
+      -16.548681055256527,
+      -16.17069714964684
+    ],
+    [
+      -15.436620434686189,
+      -16.00639160522662
+    ],
+    [
+      -12.996965986544613,
+      -12.996581900865735
+    ],
+    [
+      -12.689420428894216,
+      -11.200463399883924
+    ],
+    [
+      -14.444521818597384,
+      -14.360791647434949
+    ],
+    [
+      -15.284812608020717,
+      -14.740072395201908
+    ],
+    [
+      -12.50143049626947,
+      -12.479842250096155
+    ],
+    [
+      -12.315306935851861,
+      -12.856561756947059
+    ]
+  ],
+  "visits": [
+    [
+      11397,
+      11847
+    ],
+    [
+      79862,
+      78412
+    ],
+    [
+      1304,
+      957
+    ],
+    [
+      6546,
+      5925
+    ],
+    [
+      2295,
+      2320
+    ],
+    [
+      17349,
+      19289
+    ],
+    [
+      1424,
+      1208
+    ],
+    [
+      7096,
+      5981
+    ]
+  ],
+  "policy": [
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0
+  ],
+  "training": [
+    "reports/cachetrace_v2_runs/train-interleaved.log",
+    "reports/cachetrace_v2_runs/train-phase.log",
+    "reports/cachetrace_v2_runs/train-reuse.log",
+    "reports/cachetrace_v2_runs/train-scan.log"
+  ],
+  "evaluation": [
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-interleaved-a.log",
+      "workload": [
+        "interleaved",
+        32,
+        193,
+        5
+      ],
+      "lru": {
+        "misses": 1326,
+        "bypasses": 0,
+        "initial_hot_misses": 0
+      },
+      "rule": {
+        "misses": 1291,
+        "bypasses": 50,
+        "initial_hot_misses": 0
+      },
+      "q_learning": {
+        "misses": 1282,
+        "bypasses": 277,
+        "initial_hot_misses": 0
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-interleaved-b.log",
+      "workload": [
+        "interleaved",
+        32,
+        347,
+        7
+      ],
+      "lru": {
+        "misses": 1898,
+        "bypasses": 0,
+        "initial_hot_misses": 0
+      },
+      "rule": {
+        "misses": 1796,
+        "bypasses": 138,
+        "initial_hot_misses": 0
+      },
+      "q_learning": {
+        "misses": 1794,
+        "bypasses": 224,
+        "initial_hot_misses": 0
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-phase-a.log",
+      "workload": [
+        "phase",
+        32,
+        259,
+        11
+      ],
+      "lru": {
+        "misses": 3006,
+        "bypasses": 0,
+        "initial_hot_misses": 64
+      },
+      "rule": {
+        "misses": 3002,
+        "bypasses": 232,
+        "initial_hot_misses": 64
+      },
+      "q_learning": {
+        "misses": 2730,
+        "bypasses": 2351,
+        "initial_hot_misses": 0
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-phase-b.log",
+      "workload": [
+        "phase",
+        32,
+        421,
+        6
+      ],
+      "lru": {
+        "misses": 1757,
+        "bypasses": 0,
+        "initial_hot_misses": 64
+      },
+      "rule": {
+        "misses": 1725,
+        "bypasses": 321,
+        "initial_hot_misses": 64
+      },
+      "q_learning": {
+        "misses": 1516,
+        "bypasses": 1137,
+        "initial_hot_misses": 0
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-reuse-a.log",
+      "workload": [
+        "reuse",
+        32,
+        227,
+        9
+      ],
+      "lru": {
+        "misses": 2486,
+        "bypasses": 0,
+        "initial_hot_misses": 128
+      },
+      "rule": {
+        "misses": 4142,
+        "bypasses": 1717,
+        "initial_hot_misses": 128
+      },
+      "q_learning": {
+        "misses": 3958,
+        "bypasses": 2237,
+        "initial_hot_misses": 128
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-reuse-b.log",
+      "workload": [
+        "reuse",
+        32,
+        379,
+        13
+      ],
+      "lru": {
+        "misses": 3601,
+        "bypasses": 0,
+        "initial_hot_misses": 128
+      },
+      "rule": {
+        "misses": 5993,
+        "bypasses": 2491,
+        "initial_hot_misses": 128
+      },
+      "q_learning": {
+        "misses": 5710,
+        "bypasses": 3332,
+        "initial_hot_misses": 128
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-scan-a.log",
+      "workload": [
+        "scan",
+        32,
+        161,
+        10
+      ],
+      "lru": {
+        "misses": 2758,
+        "bypasses": 0,
+        "initial_hot_misses": 128
+      },
+      "rule": {
+        "misses": 2728,
+        "bypasses": 105,
+        "initial_hot_misses": 128
+      },
+      "q_learning": {
+        "misses": 2562,
+        "bypasses": 1856,
+        "initial_hot_misses": 0
+      }
+    },
+    {
+      "trace": "reports/cachetrace_v2_runs/eval-scan-b.log",
+      "workload": [
+        "scan",
+        32,
+        313,
+        12
+      ],
+      "lru": {
+        "misses": 3305,
+        "bypasses": 0,
+        "initial_hot_misses": 128
+      },
+      "rule": {
+        "misses": 3289,
+        "bypasses": 204,
+        "initial_hot_misses": 128
+      },
+      "q_learning": {
+        "misses": 3074,
+        "bypasses": 2368,
+        "initial_hot_misses": 0
+      }
+    }
+  ]
+}

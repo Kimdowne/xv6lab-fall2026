@@ -43,3 +43,6 @@ entry("sbrk");
 entry("pause");
 entry("uptime");
 entry("sync");
+# CODEX START
+entry("cachetrace");
+# CODEX END

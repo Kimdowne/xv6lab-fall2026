@@ -11,6 +11,10 @@ struct stat;
 struct superblock;
 
 // bio.c
+// CODEX START
+int             cachetrace(int);
+struct buf*     bread_data(uint, uint, uint, uint);
+// CODEX END
 void            binit(void);
 struct buf*     bread(uint, uint);
 void            brelse(struct buf*);

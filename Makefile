@@ -151,6 +151,10 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_sync\
 
+# CODEX START
+UPROGS += $U/_cachework
+# CODEX END
+
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
 

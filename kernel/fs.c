@@ -521,7 +521,12 @@ readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
     uint addr = bmap(ip, off / BSIZE);
     if (addr == 0)
       break;
-    bp = bread(ip->dev, addr);
+    // CODEX START
+    if (user_dst && ip->type == T_FILE)
+      bp = bread_data(ip->dev, addr, ip->inum, off / BSIZE);
+    else
+      bp = bread(ip->dev, addr);
+    // CODEX END
     m = min(n - tot, BSIZE - off % BSIZE);
     if (either_copyout(user_dst, dst, bp->data + (off % BSIZE), m) == -1) {
       brelse(bp);

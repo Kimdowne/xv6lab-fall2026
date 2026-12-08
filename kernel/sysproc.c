@@ -7,6 +7,16 @@
 #include "proc.h"
 #include "vm.h"
 
+// CODEX START
+uint64
+sys_cachetrace(void)
+{
+  int operation;
+  argint(0, &operation);
+  return cachetrace(operation);
+}
+// CODEX END
+
 uint64
 sys_exit(void)
 {

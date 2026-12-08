@@ -24,6 +24,9 @@ int getpid(void);
 char *sys_sbrk(int, int);
 int pause(int);
 int uptime(void);
+// CODEX START
+int cachetrace(int);
+// CODEX END
 int sync(void);
 
 // ulib.c
