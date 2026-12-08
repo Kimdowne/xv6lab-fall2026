@@ -201,6 +201,27 @@ CACHEWORK DONE
             self.assertEqual(len(result["wall_ns"]), 2)
 
 
+    def test_bypass_history_distinguishes_requests_long_after_bypass(self):
+        first = BlockRead(1, 20, 3, 0, False, (1, 10), True)
+        filler = BlockRead(1, 10, 2, 0, True, None, True)
+        trace = Trace(("reuse", 1, 1, 4), 1, [(1, 10)], [first] + [filler] * 130 + [first])
+        env = TraceEnvironment(trace, "resident", profile="bypass-history")
+        self.assertEqual(env.state(), 0)
+        state, _, _ = env.step(BYPASS, 0.99)
+        self.assertEqual(state, 28)
+        self.assertIn(first.key, env.last_bypassed)
+        env.read(ADMIT)
+        self.assertNotIn(first.key, env.last_bypassed)
+
+    def test_fixed_guard_admits_a_repeated_bypassed_request(self):
+        first = BlockRead(1, 20, 3, 0, False, (1, 10), True)
+        trace = Trace(("reuse", 1, 1, 4), 1, [(1, 10)], [first] * 3)
+        baseline = evaluate(trace, [BYPASS] * 8)
+        guarded = evaluate(trace, [BYPASS] * 8, guard_bypass=True)
+        self.assertEqual((baseline["misses"], baseline["bypasses"]), (3, 3))
+        self.assertEqual((guarded["misses"], guarded["bypasses"]), (2, 1))
+
+
 if __name__ == "__main__":
     unittest.main()
 # CODEX END

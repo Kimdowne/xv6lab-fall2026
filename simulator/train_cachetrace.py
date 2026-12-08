@@ -14,7 +14,7 @@ from cache_trace import initial_cache, load_trace, verify_lru
 ADMIT = 0
 BYPASS = 1
 HISTORY = 128
-STATE_PROFILES = ("baseline", "incoming", "candidate", "combined", "timed")
+STATE_PROFILES = ("baseline", "incoming", "candidate", "combined", "bypass-history", "timed")
 REWARDS = ("miss", "reuse", "hit-miss")
 
 
@@ -23,11 +23,13 @@ def state_dimensions(trace_format, profile):
         if profile != "baseline":
             raise ValueError("extended state profiles require CT file access information")
         return (("victim_reused", 2), ("incoming_seen", 2))
-    if profile in ("candidate", "combined", "timed"):
+    if profile in ("candidate", "combined", "bypass-history", "timed"):
         features = (("victim_frequent", 2), ("victim_age", 3))
     else:
         features = (("victim_reused", 2),)
-    if profile in ("incoming", "combined", "timed"):
+    if profile == "bypass-history":
+        features += (("incoming_last_action", 3),)
+    elif profile in ("incoming", "combined", "timed"):
         features += (("incoming_history", 3),)
     else:
         features += (("incoming_seen", 2),)
@@ -38,9 +40,13 @@ def state_dimensions(trace_format, profile):
 
 
 class TraceEnvironment:
-    def __init__(self, trace, victim_feature="window", *, profile="baseline", reward="miss"):
-        self.use_candidate = profile in ("candidate", "combined", "timed")
-        self.use_incoming = profile in ("incoming", "combined", "timed")
+    def __init__(self, trace, victim_feature="window", *, profile="baseline", reward="miss",
+                 track_bypass=False):
+        self.use_candidate = profile in ("candidate", "combined", "bypass-history", "timed")
+        self.use_incoming = profile in ("incoming", "combined", "bypass-history", "timed")
+        self.use_last_action = profile == "bypass-history"
+        self.track_bypass = track_bypass or self.use_last_action
+        self.last_bypassed = set()
         self.timed = profile == "timed"
         if self.timed:
             previous_tick = -1
@@ -84,11 +90,15 @@ class TraceEnvironment:
             victim_state = self.resident_hits.get(victim, 0) > 0
         else:
             victim_state = self.history.count(victim) >= 2
-        seen = access.key in self.history
+        seen = not self.use_last_action and access.key in self.history
         if self.trace.format == "lecture":
             return 2 * victim_state + seen
         if self.use_incoming:
-            incoming = 1 if seen else 2 if access.key in self.seen_data else 0
+            if self.use_last_action:
+                # 이전 요청이 비수용된 뒤 다시 읽힌 블록을 별도로 구분합니다.
+                incoming = 2 if access.key in self.last_bypassed else int(access.key in self.seen_data)
+            else:
+                incoming = 1 if seen else 2 if access.key in self.seen_data else 0
             state = 3 * victim_state + incoming
         else:
             state = 2 * victim_state + seen
@@ -137,8 +147,13 @@ class TraceEnvironment:
             if hit:
                 self.resident_hits[access.key] = self.resident_hits.get(access.key, 0) + 1
         if self.victim_feature is not None:
-            if access.inum or self.trace.format == "lecture":
+            if not self.use_last_action and (access.inum or self.trace.format == "lecture"):
                 self.history.append(access.key)
+            if self.track_bypass:
+                if action == BYPASS and not hit:
+                    self.last_bypassed.add(access.key)
+                else:
+                    self.last_bypassed.discard(access.key)
             if access.inum:
                 if self.use_incoming:
                     self.seen_data.add(access.key)
@@ -205,17 +220,20 @@ def train(traces, epochs, alpha, gamma, epsilon, seed, victim_feature="window", 
     return q, visits, policy
 
 
-def evaluate(trace, policy, victim_feature="window", *, profile="baseline"):
+def evaluate(trace, policy, victim_feature="window", *, profile="baseline", guard_bypass=False):
     if policy is None:
         env = TraceEnvironment(trace, None)
         for _ in trace.reads:
             env.read(ADMIT)
     else:
-        env = TraceEnvironment(trace, victim_feature, profile=profile)
+        env = TraceEnvironment(trace, victim_feature, profile=profile, track_bypass=guard_bypass)
         # 고정 정책 평가에서는 학습용 누적 보상을 계산하지 않습니다.
-        for _ in trace.reads:
+        for access in trace.reads:
             state = env.state()
-            env.read(ADMIT if state is None else policy[state])
+            action = ADMIT if state is None else policy[state]
+            if guard_bypass and action == BYPASS and access.key in env.last_bypassed:
+                action = ADMIT
+            env.read(action)
     return {"misses": env.misses, "bypasses": env.bypasses,
             "initial_hot_misses": env.initial_hot_misses if env.initial_hot_files else None}
 
@@ -223,8 +241,9 @@ def evaluate(trace, policy, victim_feature="window", *, profile="baseline"):
 def benchmark_replays(traces, policies, repeats, victim_feature="window"):
     reads = sum(len(trace.reads) for trace in traces)
 
-    def replay(policy, profile):
-        return [evaluate(trace, policy, victim_feature, profile=profile) for trace in traces]
+    def replay(policy, profile, guard_bypass=False):
+        return [evaluate(trace, policy, victim_feature, profile=profile, guard_bypass=guard_bypass)
+                for trace in traces]
 
     # 파싱과 최초 순회를 측정 밖에 두고 반복 결과가 같은지 확인합니다.
     expected = {name: replay(*config) for name, config in policies.items()}
@@ -269,6 +288,7 @@ def main():
     parser.add_argument("--epsilon", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--timing-repeats", type=int, default=0)
+    parser.add_argument("--rule-bypass-guard", action="store_true")
     args = parser.parse_args()
     if args.timing_repeats < 0:
         parser.error("timing repeats must be nonnegative")
@@ -308,7 +328,7 @@ def main():
     rule_policy = [BYPASS if state == rule_state else ADMIT for state in range(baseline_states)]
     for path, trace in zip(args.eval, evaluation):
         lru = evaluate(trace, None)
-        rule = evaluate(trace, rule_policy, args.victim_feature)
+        rule = evaluate(trace, rule_policy, args.victim_feature, guard_bypass=args.rule_bypass_guard)
         learned = evaluate(trace, policy, args.victim_feature, profile=args.state_profile)
         observed = sum(not read.hit for read in trace.reads if read.measured)
         if lru["misses"] != observed:
@@ -328,8 +348,10 @@ def main():
              "epsilon": args.epsilon, "seed": args.seed, "q": q, "visits": visits,
              "policy": policy, "training": [str(path) for path in args.train],
              "evaluation": results}
+    if args.rule_bypass_guard:
+        model["rule_bypass_guard"] = True
     if args.timing_repeats:
-        policies = {"lru": (None, "baseline"), "rule": (rule_policy, "baseline"),
+        policies = {"lru": (None, "baseline"), "rule": (rule_policy, "baseline", args.rule_bypass_guard),
                     "q_learning": (policy, args.state_profile)}
         model["timing"] = {
             "training_cpu_ns": training_cpu,
