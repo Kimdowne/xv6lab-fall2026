@@ -62,26 +62,61 @@ bzero(int dev, int bno)
 
 // Blocks.
 
+// 블록 b 가 비어 있나 (bitmap 을 읽기만 한다)
+static int
+blockfree(uint dev, uint b)
+{
+  struct buf *bp = bread(dev, BBLOCK(b, sb));
+  int bi = b % BPB;
+  int free = (bp->data[bi / 8] & (1 << (bi % 8))) == 0;
+  brelse(bp);
+  return free;
+}
+
+// 데이터 영역에서 GROUP 칸이 모두 비어 있고, GROUP 의 배수 번호로 시작하는
+// 묶음을 찾아 그 첫 블록을 돌려준다. 없으면 0.
+#define GROUP 16
+static uint
+freegroup(uint dev)
+{
+  uint first = sb.bmapstart + sb.size / BPB + 1;   // 첫 데이터 블록 (47)
+  for (uint g = (first + GROUP - 1) / GROUP * GROUP; g + GROUP <= sb.size; g += GROUP) {
+    int ok = 1;
+    for (uint b = g; b < g + GROUP && ok; b++)
+      ok = blockfree(dev, b);
+    if (ok)
+      return g;
+  }
+  return 0;
+}
+
 // Allocate a zeroed disk block.
 // returns 0 if out of disk space.
+// hint 부터 찾기 시작해, 끝에 닿으면 0 으로 돌아와 한 바퀴 훑는다.
+// 처음 만난 빈 블록을 1 로 표시하고 0 으로 채운 뒤 번호를 돌려준다. 없으면 0.
 static uint
-balloc(uint dev)
+balloc(uint dev, uint hint)
 {
-  int b, bi, m;
+  int bi, m;
   struct buf *bp;
 
-  bp = 0;
-  for (b = 0; b < sb.size; b += BPB) {
+  if (hint >= sb.size)
+    hint = 0;
+  for (uint n = 0; n < sb.size; n++) {
+    uint b = 0;
+    // TODO ①  이번에 볼 블록 번호 b 를 정한다.
+    //          - n == 0 이면 hint, 그다음 hint + 1, …
+    //          - sb.size 에 닿으면 0 부터 다시 (나머지 연산 %)
+    b = (hint + n) % sb.size;  // 현재 블록 번호. 힌트 번호부터 시작해서 sb.size에 닿으면 0부터.
     bp = bread(dev, BBLOCK(b, sb));
-    for (bi = 0; bi < BPB && b + bi < sb.size; bi++) {
-      m = 1 << (bi % 8);
-      if ((bp->data[bi / 8] & m) == 0) { // Is block free?
-        bp->data[bi / 8] |= m;           // Mark block in use.
-        log_write(bp);
-        brelse(bp);
-        bzero(dev, b + bi);
-        return b + bi;
-      }
+    bi = b % BPB;
+    m = 1 << (bi % 8);
+    if ((bp->data[bi / 8] & m) == 0) {   // 빈 블록인가?
+      bp->data[bi / 8] |= m;             // 사용 중으로 표시
+      log_write(bp);
+      brelse(bp);
+      bzero(dev, b);
+      return b;
     }
     brelse(bp);
   }
@@ -417,15 +452,27 @@ ireclaim(int dev)
 // Return the disk block address of the nth block in inode ip.
 // If there is no such block, bmap allocates one.
 // returns 0 if out of disk space.
+// kernel/fs.c  — bmap() 전체를 이것으로 바꾼다 (balloc 을 부르는 세 곳에 hint 를 넘긴다)
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, *a;
+  uint addr, *a, prev;
   struct buf *bp;
 
   if (bn < NDIRECT) {
     if ((addr = ip->addrs[bn]) == 0) {
-      addr = balloc(ip->dev);
+      uint hint = 0;
+      // TODO ②  찾기 시작할 곳 hint 를 정한다.
+      //          - 파일의 첫 블록(bn == 0)   : 빈 묶음의 시작 → freegroup(ip->dev)
+      //          - 그다음 블록               : 바로 앞 블록 뒤 → ip->addrs[bn - 1] + 1
+      /*
+      hint = (bn == 0) ? freegroup(ip->dev) : ip->addrs[bn - 1] + 1; // 삼항 연산자를 활용해서, hint를 설정
+                                                                     // 만약 bn이 0이면 ip에서 빈 그룹을 찾아서 시작 블록을 반환하고, 그렇지 않으면 바로 앞 블록 뒤를 반환
+      */
+
+      (void)freegroup; // 오류 발생해서 임시로 정의
+      hint = (bn == 0) ? 0 : ip->addrs[bn - 1] + 1;
+      addr = balloc(ip->dev, hint);
       if (addr == 0)
         return 0;
       ip->addrs[bn] = addr;
@@ -435,9 +482,9 @@ bmap(struct inode *ip, uint bn)
   bn -= NDIRECT;
 
   if (bn < NINDIRECT) {
-    // Load indirect block, allocating if necessary.
+    // 간접 블록 읽기 (없으면 만들기) — 데이터 사이에 끼지 않게 앞쪽 빈 곳에
     if ((addr = ip->addrs[NDIRECT]) == 0) {
-      addr = balloc(ip->dev);
+      addr = balloc(ip->dev, 0);
       if (addr == 0)
         return 0;
       ip->addrs[NDIRECT] = addr;
@@ -445,7 +492,9 @@ bmap(struct inode *ip, uint bn)
     bp = bread(ip->dev, addr);
     a = (uint *)bp->data;
     if ((addr = a[bn]) == 0) {
-      addr = balloc(ip->dev);
+      // 간접 블록 안의 데이터 블록도 "바로 앞 블록 뒤"에서 찾는다
+      prev = (bn == 0) ? ip->addrs[NDIRECT - 1] : a[bn - 1];
+      addr = balloc(ip->dev, prev ? prev + 1 : 0);
       if (addr) {
         a[bn] = addr;
         log_write(bp);

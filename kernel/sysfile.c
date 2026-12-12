@@ -15,6 +15,8 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "fcntl.h"
+#include "buf.h"        // 추가 — bread 가 돌려주는 struct buf
+#include "fsinfo.h"     // 추가
 
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
@@ -527,4 +529,89 @@ sys_pipe(void)
     return -1;
   }
   return 0;
+}
+
+// kernel/sysfile.c  — 파일 맨 아래에 추가
+
+// ip 의 정보와 데이터 블록 번호 목록을 *fi 에 채운다. ip 는 잠겨 있어야 한다.
+static void
+fill_fsinfo(struct inode *ip, struct fsinfo *fi)
+{
+  memset(fi, 0, sizeof(*fi));
+  fi->inum = ip->inum;
+  fi->type = ip->type;
+  fi->nlink = ip->nlink;
+  fi->size = ip->size;
+
+  // 직접 블록 addrs[0] ~ addrs[NDIRECT - 1] — 0 이 아닌 번호만 차례로 모은다
+  for (int i = 0; i < NDIRECT; i++)
+    if (ip->addrs[i])
+      fi->blocks[fi->nblocks++] = ip->addrs[i];
+
+  // 간접 블록 addrs[NDIRECT] — 블록 번호 256개가 든 블록
+  fi->indirect = ip->addrs[NDIRECT];
+  if (fi->indirect) {
+    struct buf *bp = bread(ip->dev, fi->indirect);
+    uint *a = (uint *)bp->data;          // 간접 블록 = uint 256개짜리 배열
+    for (int j = 0; j < NINDIRECT; j++)
+      if (a[j])
+        fi->blocks[fi->nblocks++] = a[j];
+    brelse(bp);
+  }
+}
+
+// int fsdump(int fd, struct fsinfo *info)
+uint64
+sys_fsdump(void)
+{
+  struct file *f;
+  uint64 addr;
+  int r = -1;
+
+  argaddr(1, &addr);                     // 1번째 인자 = 사용자 쪽 struct fsinfo 의 주소
+  if (argfd(0, 0, &f) < 0 || f->type != FD_INODE)
+    return -1;                           // 0번째 인자 = 열린 파일의 fd
+  struct fsinfo *fi = kalloc();          // 1 KB 가 넘어 커널 스택 대신 페이지 하나를 빌린다
+  if (fi == 0)
+    return -1;
+  ilock(f->ip);                          // inode 를 읽는 동안 잠근다
+  fill_fsinfo(f->ip, fi);
+  iunlock(f->ip);
+  struct proc *p = myproc();
+  if (copyout(p->pagetable, p->sz, addr, (char *)fi, sizeof(*fi)) >= 0)
+    r = 0;                               // 사용자 메모리로 복사
+  kfree(fi);                             // 빌린 페이지를 돌려준다
+  return r;
+}
+
+// kernel/sysfile.c  — sys_fsdump 아래에 추가
+
+// int get_fragmentation(int fd)
+// 파일의 블록이 몇 조각(연속 구간)으로 나뉘어 있는지 돌려준다.
+// 블록이 없으면 0, 모두 이어져 있으면 1.
+uint64
+sys_get_fragmentation(void)
+{
+  struct file *f;
+
+  if (argfd(0, 0, &f) < 0 || f->type != FD_INODE)
+    return -1;
+  struct fsinfo *fi = kalloc();
+  if (fi == 0)
+    return -1;
+  ilock(f->ip);
+  fill_fsinfo(f->ip, fi);                // 실습 0 의 함수로 블록 번호 목록을 받는다
+  iunlock(f->ip);
+
+  int frags = 0;
+  for (int i = 0; i < fi->nblocks; i++) {
+    // TODO ①  새 조각이 시작되는 블록이면 frags 를 하나 늘린다.
+    //          - 첫 블록(i == 0)은 언제나 새 조각
+    //          - 그 밖에는 앞 블록 번호 + 1 이 아니면 새 조각
+    // 만약 새 조각이 시작되는 블록이라면 (현재 블록의 번호가 이전 블록의 번호와 이어지지 않는다면),
+    if (i == 0 || fi->blocks[i] != fi->blocks[i-1] + 1) { frags++; }
+
+  }
+  kfree(fi);
+  return frags;
 }

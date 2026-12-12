@@ -103,6 +103,8 @@ extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_sync(void);
+extern uint64 sys_fsdump(void);               // 추가
+extern uint64 sys_get_fragmentation(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -130,6 +132,9 @@ static uint64 (*syscalls[])(void) = {
   [SYS_mkdir]   = sys_mkdir,
   [SYS_close]   = sys_close,
   [SYS_sync]    = sys_sync,
+  [SYS_sync]    = sys_sync,
+  [SYS_fsdump]  = sys_fsdump,
+  [SYS_get_fragmentation] = sys_get_fragmentation,                 // 추가
   // clang-format on
 };
 
